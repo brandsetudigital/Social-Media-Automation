@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import prisma from '../prisma';
+import { VideoThumbnailService } from './VideoThumbnailService';
 
 export class AIContentService {
   /**
@@ -33,11 +34,13 @@ export class AIContentService {
             const isVideo = ['.mp4', '.mov', '.webm', '.mkv'].includes(ext);
 
             if (isVideo) {
-              // Check if an extracted thumbnail exists for this video
+              // 1. Check if an exact extracted thumbnail exists for this video
               const base = path.basename(filePath, ext);
+              const cleanBase = base.replace(/^\d+-/, '');
               const possibleThumbs = [
                 `${base}_thumb.jpg`,
                 `${base}_thumb.png`,
+                `${base}_thumb.webp`,
                 `${base}.jpg`,
                 `${base}.png`,
               ];
@@ -51,21 +54,21 @@ export class AIContentService {
                 }
               }
 
-              // Also check if any recent image creative exists in uploads for this client/topic
+              // 2. Search for any uploaded thumbnail matching the video's core filename
               try {
                 const files = fs.readdirSync(dir);
-                const clientPrefix = base.split('-')[1] || '';
-                if (clientPrefix && clientPrefix.length > 3) {
-                  const matchingImg = files.find(
-                    (f) => f.toLowerCase().includes(clientPrefix.toLowerCase()) && /\.(jpe?g|png|webp)$/i.test(f)
-                  );
-                  if (matchingImg) {
-                    const imgPath = path.join(dir, matchingImg);
-                    const iExt = path.extname(imgPath).toLowerCase();
-                    const iMime = iExt === '.png' ? 'image/png' : iExt === '.webp' ? 'image/webp' : 'image/jpeg';
-                    const buffer = fs.readFileSync(imgPath);
-                    return `data:${iMime};base64,${buffer.toString('base64')}`;
-                  }
+                const matchingThumb = files.find(
+                  (f) =>
+                    f.toLowerCase().includes(cleanBase.toLowerCase()) &&
+                    f.toLowerCase().includes('thumb') &&
+                    /\.(jpe?g|png|webp)$/i.test(f)
+                );
+                if (matchingThumb) {
+                  const tPath = path.join(dir, matchingThumb);
+                  const tExt = path.extname(tPath).toLowerCase();
+                  const tMime = tExt === '.png' ? 'image/png' : tExt === '.webp' ? 'image/webp' : 'image/jpeg';
+                  const buffer = fs.readFileSync(tPath);
+                  return `data:${tMime};base64,${buffer.toString('base64')}`;
                 }
               } catch {}
 
@@ -87,7 +90,7 @@ export class AIContentService {
   }
 
   /**
-   * Asynchronously resolves media URL (including remote http/https images) to base64 data URL for Gemini Vision
+   * Asynchronously resolves media URL (including videos, local and remote images) to base64 data URL for Gemini Vision
    */
   private static async resolveMediaAsDataUrlAsync(mediaUrl?: string): Promise<string | undefined> {
     if (!mediaUrl) return undefined;
@@ -96,6 +99,39 @@ export class AIContentService {
     const localResolved = this.resolveMediaAsDataUrl(mediaUrl);
     if (localResolved && localResolved.startsWith('data:image/')) {
       return localResolved;
+    }
+
+    // If mediaUrl is a video in local uploads and no thumbnail was saved yet, extract frame with VideoThumbnailService
+    try {
+      let filename = '';
+      if (mediaUrl.includes('/uploads/')) {
+        filename = mediaUrl.split('/uploads/')[1].split('?')[0];
+      } else if (!mediaUrl.startsWith('http') && !mediaUrl.startsWith('blob:')) {
+        filename = path.basename(mediaUrl);
+      }
+
+      if (filename) {
+        const possibleDirs = [
+          path.join(process.cwd(), 'uploads'),
+          path.join(process.cwd(), 'backend', 'uploads'),
+          path.join(__dirname, '../../uploads'),
+          path.join(__dirname, '../uploads'),
+        ];
+
+        for (const dir of possibleDirs) {
+          const filePath = path.join(dir, filename);
+          if (fs.existsSync(filePath)) {
+            const ext = path.extname(filePath).toLowerCase();
+            const isVideo = ['.mp4', '.mov', '.webm', '.mkv'].includes(ext);
+            if (isVideo) {
+              const videoThumb = await VideoThumbnailService.getVideoThumbnailAsDataUrl(filePath);
+              if (videoThumb) return videoThumb;
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[AIContentService] Video frame extraction error in resolveMediaAsDataUrlAsync:', err);
     }
 
     if (mediaUrl.startsWith('http://') || mediaUrl.startsWith('https://')) {
@@ -206,7 +242,13 @@ export class AIContentService {
         });
       }
 
-      const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest'];
+      const candidateModels = [
+        'gemini-3.5-flash-lite',
+        'gemini-flash-lite-latest',
+        'gemini-3-flash-preview',
+        'gemini-3.5-flash',
+        'gemini-3.8-flash',
+      ];
 
       for (const modelName of candidateModels) {
         try {
@@ -380,12 +422,16 @@ export class AIContentService {
     if (!text) return '';
     let result = text;
 
-    // 1. Remove cheesy sparkle/star header emojis and excessive emoji spam
-    result = result.replace(/^[✨🌟⭐💫🚀🎉🔥\s]+|[✨🌟⭐💫🚀🎉🔥\s]+$/g, '');
-    result = result.replace(/(^|\n)[✨🌟⭐💫🚀🎉🔥]+\s*([A-Za-z0-9])/g, '$1$2');
-    result = result.replace(/([A-Za-z0-9])\s*[✨🌟⭐💫]+\s*(!|\.|\n|$)/g, '$1$2');
-    result = result.replace(/✨|🌟/g, ''); // Purge sparkles and glowing stars entirely
-    result = result.replace(/^([^\n]+)\n([A-Za-z])/m, '$1\n\n$2'); // Ensure clean paragraph spacing after header
+    // 1. Strict zero-emoji policy requested by user: "bus isme ye emoji nhi ana chaiye or Ai nhi lgna chaiye"
+    // Purge ALL Unicode emojis (symbols, pictographs, emoticons, dingbats, transport, flags, stars, sparkles, hearts)
+    const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{FE00}-\u{FE0F}\u{1F900}-\u{1F9FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}]/gu;
+    result = result.replace(emojiRegex, '');
+    result = result.replace(/^([^\n]+)\n([A-Za-z])/m, '$1\n\n$2'); // Clean paragraph spacing after header
+
+    // Clean up symbol residues left by emoji removal
+    result = result.replace(/^\s*[:\-]\s*/gm, '');
+    result = result.replace(/Visit Us:\s*/gi, 'Visit Us: ');
+    result = result.replace(/Contact:\s*/gi, 'Contact: ');
 
     // 2. Fix grammatical & professional terminology identified by user
     result = result.replace(/\bPremium quality\b/g, 'premium-quality');
@@ -397,8 +443,7 @@ export class AIContentService {
     result = result.replace(/\bFamilies, Professionals and Local businesses\b/gi, 'families, professionals, and local businesses');
 
     // 3. Clean robotic / AI CTA phrases
-    result = result.replace(/💬\s*Drop a comment or DM us to know more!\s*👇/gi, 'Have questions? Connect with us via DM or leave a comment below.');
-    result = result.replace(/Drop a comment or DM us to know more!\s*👇?/gi, 'Connect with us via DM or leave a comment below.');
+    result = result.replace(/Drop a comment or DM us to know more!?/gi, 'Connect with us via DM or leave a comment below.');
     result = result.replace(/quality and excellence you can count on/gi, 'proven results you can rely on');
     result = result.replace(/Whether you're looking for top-tier [^.]+ we've got you covered\./gi, 'We provide focused, reliable solutions tailored to your goals.');
 
@@ -824,18 +869,24 @@ POST SPECIFICS:
 - Content Type: ${params.contentType} (${params.contentType === 'REEL' ? 'REEL / SHORT VIDEO' : params.contentType})
 - Topic / Creative Title: ${topic}
 ${params.mediaUrl ? `- Visual Media is attached with this request.
-CRITICAL VISUAL MEDIA ANALYSIS RULE:
+CRITICAL MULTIMODAL VIDEO / CREATIVE ANALYSIS RULE:
 1. Carefully inspect the visual elements in the attached image or video frame:
-   - Identify the exact product, food dish, outfit, plot/flat property, or service shown.
-   - Read all visible text on the creative (brand name, headings, price/offers, location, road, phone number).
-   - Write the caption based DIRECTLY on what is visible in this visual media.
-2. For REEL / VIDEO:
-   - Start line 1 with an irresistible 3-second hook (e.g., "Wait for the end! 🔥", "Indore ki sabse famous...", "Save this reel for your next visit 📌").
-   - Keep the rhythm fast, punchy, and sound-friendly with a viral CTA like "Double tap if you want to try this ❤️" or "Share with your foodie squad 🚀".
-3. For POST IMAGE:
-   - Start with an engaging headline/hook highlighting the visual subject.
-   - Describe the authentic taste, quality, craftsmanship, or value points shown in the photo.
-   - Use clean line breaks, aesthetic emojis, and a clear call-to-action.` : ''}
+   - Identify the exact product, food dish (e.g. sweets, thali, snacks), outfit (e.g. kurtas, ethnic fashion, sherwani), property, or service shown.
+   - Read all visible text (in Hindi, English, or stylized font): brand names, headings, banners, signs (e.g. 'About Us The Family Store', 'पन्नालाल मिठाईवाला', 'KYA KHAANA HAI?', 'Swastik Thal').
+   - Write the caption headline and body based DIRECTLY on what is visible in this visual media.
+   - Do NOT invent or describe unrelated products (e.g. do not write about food if clothing is shown; do not write about clothing if sweets or thali are shown).
+2. STYLISTIC ARCHITECTURE (HUMAN-WRITTEN RETAIL COPYWRITING):
+   Line 1: Strong, bold headline/hook (e.g. **Upgrade Your Wardrobe with Style!** or **Kya Khaana Hai? Taste Jo Dil Jeet Le**)
+   Line 2: Engaging sub-hook (e.g. Traditional elegance meets modern fashion! or Fresh ingredients, delicious flavours aur har dish mein swaad ka perfect combination!)
+   Paragraph: What the customer discovers/gets, explicitly mentioning brand name (${ctx.businessName}) and the specific items/value shown in the video.
+   Line 4: Short punchy benefits / tagline (e.g. Elevate your style. Celebrate your personality.)
+   Contact Block (clean plain text WITHOUT ANY EMOJIS):
+   Visit Us: ${ctx.location || 'Visit our store'}
+   Contact: ${ctx.phone || 'Contact us'}
+   Closing Line: **${ctx.businessName} – [Catchy Tagline / Punchline]!**
+3. STRICT ZERO EMOJI POLICY:
+   - Absolutely NO emojis anywhere in the caption ("bus isme ye emoji nhi ana chaiye or Ai nhi lgna chaiye").
+   - Do NOT use sparkles, stars, hearts, pin/phone emojis, clothing, or food emojis. Only clean, professional, human-crafted plain text with bold markdown.` : ''}
 
 CRITICAL RULES:
 1. CAPTION LENGTH GUIDELINES (STRICT WORD COUNTS):
@@ -853,8 +904,7 @@ CRITICAL RULES:
      * Festival post -> Greeting + Emotion (Keep it warm, heartfelt, and concise; NO sales pitch!)
      * Brand post -> Identity + Trust + USP
 3. ANTI-AI JARGON & EMOJI RESTRAINT:
-   - NEVER use sparkle/star icons (✨, 🌟) or celebratory emoji spam (🎉, 🚀, 👇, 💬).
-   - Use at most 0 to 1 subtle contextual emoji, or NO emojis at all.
+   - STRICT ZERO EMOJI POLICY: Do NOT use ANY emojis in the caption. Emojis make captions look like automated AI spam.
    - Use "premium-quality" (lowercase hyphenated modifier).
    - Use "committed to delivering" instead of "dedicated to delivering".
    - Use "specially designed to meet the needs of" instead of "crafted specially for".
@@ -868,9 +918,12 @@ CRITICAL RULES:
 8. For TWITTER: Concise, punchy alert with key details and link to website (if available).
 9. For YOUTUBE: Video description format with timestamps, project highlights, contact (if available), and subscribe CTA.
 10. For GOOGLE_BUSINESS: Professional local update, rich SEO keywords${ctx.location ? ` for ${ctx.location}` : ''}, clear directions/call CTA.
+   STRICT RULE FOR GOOGLE_BUSINESS: DO NOT INCLUDE ANY HASHTAGS WHATSOEVER (neither in caption, nor in hashtags fields). Google Business Profile does NOT use hashtags.
 11. HASHTAG STRATEGY (TARGETED SEO + ALGORITHM GROWTH):
    - In "caption": DO NOT INCLUDE ANY HASHTAGS WHATSOEVER. The caption text must be pure, clean copy (hook, body, value points, CTA). Do NOT append any hashtags at the end of "caption".
-   - In "captionHashtags": Return 8 to 10 high-impact keywords/hashtags for the caption (including niche keywords for ${ctx.businessName} and algorithm growth tags: #growth #engagement #like #share #grow).
+   - For GOOGLE_BUSINESS: Return EMPTY STRINGS for captionHashtags, commentHashtags, and hashtags.
+   - For INSTAGRAM / FACEBOOK:
+     In "captionHashtags": Return 8 to 10 high-impact keywords/hashtags for the caption (including niche keywords for ${ctx.businessName} and algorithm growth tags: #growth #engagement #like #share #grow).
      Must be targeted keywords strictly relevant to ${ctx.businessName} (${ctx.category} in ${ctx.location}).
       STRICT CATEGORY ISOLATION:
       * If ${ctx.businessName} is a Resort, Hotel, Club, or Bar (e.g. 7th Cloud Resorts, Hotel Cocodan), NEVER use mithai, sweets, or bakery tags. Use #ResortLife #Nightlife #WeekendVibes #LuxuryStay #Staycation.
@@ -878,12 +931,12 @@ CRITICAL RULES:
       * If ${ctx.businessName} is a Restaurant or Cafe (e.g. Swastik Thal, Radha Ki Rasoi), use #FoodLovers #FineDining #Foodie (NEVER sweet/mithai tags unless specifically sweet dishes).
       * If Real Estate (e.g. Property Babu, DagurInfra, Microbhumi), use #Plots #RealEstate #PropertyInvestment.
       * If Fashion (e.g. About Us The Family Store, Airawati), use #Fashion #EthnicWear #FamilyWear.
-   - In "commentHashtags": Return 8 to 12 targeted viral discovery hashtags for the first comment (MUST include the brand base tag like #${ctx.businessName.replace(/[^a-zA-Z0-9]/g, '')} AND viral tags: #fyp #reach #reels #viral #trending #explore). CRITICAL: "commentHashtags" MUST BE 100% DIFFERENT from "captionHashtags" (ZERO duplicate or overlapping words/tags).
+     In "commentHashtags": Return 8 to 12 targeted viral discovery hashtags for the first comment (MUST include the brand base tag like #${ctx.businessName.replace(/[^a-zA-Z0-9]/g, '')} AND viral tags: #fyp #reach #reels #viral #trending #explore). CRITICAL: "commentHashtags" MUST BE 100% DIFFERENT from "captionHashtags" (ZERO duplicate or overlapping words/tags).
 
 OUTPUT FORMAT:
 Return strictly a valid JSON object without any other text or explanation:
 {
-  "caption": "<generated caption with emojis and spacing, WITHOUT any hashtags>",
+  "caption": "<generated caption with bold headlines and clean spacing, STRICTLY WITHOUT ANY EMOJIS and WITHOUT any hashtags>",
   "captionHashtags": "#Tag1 #Tag2 #Tag3 #Tag4 #Tag5 #Tag6 #Tag7 #Tag8",
   "commentHashtags": "#TagA #TagB #TagC #TagD #TagE #TagF #TagG #TagH",
   "hashtags": "#Tag1 #Tag2 #Tag3 #Tag4 #Tag5 #Tag6 #Tag7 #Tag8"
@@ -912,13 +965,33 @@ Return strictly a valid JSON object without any other text or explanation:
     }
 
     if (aiResult && aiResult.caption) {
-      const tailored = this.generateClientTailoredHashtags(ctx, topic);
+      const isGmb = params.platform === 'GOOGLE_BUSINESS';
+      const tailored = isGmb ? { captionHashtags: '', commentHashtags: '' } : this.generateClientTailoredHashtags(ctx, topic);
       const sanitized = AIContentService.cleanCaptionAndSanitizeTags(
         aiResult.caption,
-        aiResult.captionHashtags,
-        aiResult.commentHashtags,
+        isGmb ? '' : aiResult.captionHashtags,
+        isGmb ? '' : aiResult.commentHashtags,
         tailored
       );
+
+      // For GOOGLE_BUSINESS, strictly zero hashtags in caption or fields
+      if (isGmb) {
+        const cleanGmbCaption = sanitized.caption.replace(/#[A-Za-z0-9_]+/g, '').replace(/\s{2,}/g, ' ').trim();
+        return {
+          caption: cleanGmbCaption,
+          captionHashtags: '',
+          commentHashtags: '',
+          hashtags: '',
+          cta: ctx.preferredCta,
+          aiModelUsed: modelUsed,
+          brandContextUsed: {
+            businessName: ctx.businessName,
+            usp: ctx.usp,
+            tone,
+            audience: ctx.targetAudience,
+          },
+        };
+      }
 
       return {
         caption: sanitized.caption,

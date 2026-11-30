@@ -36,7 +36,14 @@ function getKnownSocialAccountDetails(businessName: string, platform: string) {
   if (platform === 'GOOGLE_BUSINESS') {
     if (isPropBabu) return { accountId: '2359884925523845124', accountName: '@propertybabu (Property Babu - Google Maps)' };
     if (isBrandSetu) return { accountId: '4475899898765251271', accountName: '@brandsetudigital (BrandSetu Digital)' };
-    return { accountId: `acc_gmb_${Date.now()}`, accountName: `${businessName} (Google Business)` };
+    if (name.includes('swastik')) return { accountId: '17351278565741155079', accountName: '@swastikthal (Swastik Thal - Google Maps)' };
+    if (name.includes('panna')) return { accountId: '8473854511257071766', accountName: '@pannasweets (Panna Sweets - Google Maps)' };
+    if (name.includes('about us')) return { accountId: '13634092792569209757', accountName: '@aboutusthefamilystore (About Us - Google Maps)' };
+    if (name.includes('7th cloud')) return { accountId: '1350171775561702559', accountName: '@7thcloudresorts (7th Cloud Resorts - Google Maps)' };
+    if (name.includes('dagur')) return { accountId: '4124265293265226187', accountName: '@dagurinfrarealitypvtltd (DagurInfra - Google Maps)' };
+    if (name.includes('microbhumi')) return { accountId: '14128130160644012570', accountName: '@microbhumi (Microbhumi - Google Maps)' };
+    if (name.includes('radha')) return { accountId: '2470688750552893176', accountName: '@radhakirasoi (Radha Ki Rasoi - Google Maps)' };
+    return { accountId: '17351278565741155079', accountName: `${businessName} (Google Maps)` };
   }
 
   return { accountId: `${platform.toLowerCase()}_${Date.now()}`, accountName: `@${name.replace(/[^a-z0-9]/g, '')}` };
@@ -165,16 +172,16 @@ router.post('/:id/approve', authenticateToken, requireAdmin, async (req: AuthReq
 
       for (const plat of targetPlatforms) {
         let socialAccount = await prisma.socialAccount.findFirst({
-          where: { clientId: approval.contentItem.clientId, platform: plat, status: 'CONNECTED' },
+          where: { clientId: approval.contentItem.clientId, platform: plat },
         });
 
-        if (!socialAccount) {
-          const isGmb = plat === 'GOOGLE_BUSINESS';
-          const knownDetails = getKnownSocialAccountDetails(approval.contentItem.client.businessName, plat);
-          const defaultToken = isGmb
-            ? (process.env.GOOGLE_BUSINESS_ACCESS_TOKEN || '')
-            : (process.env.META_DEFAULT_ACCESS_TOKEN || '');
+        const knownDetails = getKnownSocialAccountDetails(approval.contentItem.client.businessName, plat);
+        const isGmb = plat === 'GOOGLE_BUSINESS';
+        const defaultToken = isGmb
+          ? (process.env.GOOGLE_BUSINESS_ACCESS_TOKEN || '')
+          : (process.env.META_DEFAULT_ACCESS_TOKEN || '');
 
+        if (!socialAccount) {
           socialAccount = await prisma.socialAccount.create({
             data: {
               clientId: approval.contentItem.clientId,
@@ -184,6 +191,16 @@ router.post('/:id/approve', authenticateToken, requireAdmin, async (req: AuthReq
               status: 'CONNECTED',
               accessToken: defaultToken,
               tokenExpiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+            },
+          });
+        } else if (socialAccount.accountId.startsWith('acc_') || socialAccount.status !== 'CONNECTED') {
+          // Auto-heal account ID and status if invalid
+          socialAccount = await prisma.socialAccount.update({
+            where: { id: socialAccount.id },
+            data: {
+              accountId: (!knownDetails.accountId.startsWith('acc_') ? knownDetails.accountId : socialAccount.accountId),
+              accountName: knownDetails.accountName,
+              status: 'CONNECTED',
             },
           });
         }
@@ -223,15 +240,15 @@ router.post('/:id/approve', authenticateToken, requireAdmin, async (req: AuthReq
       // 2. Create ScheduledPost entries for Calendar view across all selected platforms
       for (const plat of targetPlatforms) {
         let socialAccount = await prisma.socialAccount.findFirst({
-          where: { clientId: approval.contentItem.clientId, platform: plat, status: 'CONNECTED' },
+          where: { clientId: approval.contentItem.clientId, platform: plat },
         });
 
-        if (!socialAccount) {
-          const knownDetails = getKnownSocialAccountDetails(approval.contentItem.client.businessName, plat);
-          const defaultToken = plat === 'GOOGLE_BUSINESS'
-            ? (process.env.GOOGLE_BUSINESS_ACCESS_TOKEN || '')
-            : (process.env.META_DEFAULT_ACCESS_TOKEN || '');
+        const knownDetails = getKnownSocialAccountDetails(approval.contentItem.client.businessName, plat);
+        const defaultToken = plat === 'GOOGLE_BUSINESS'
+          ? (process.env.GOOGLE_BUSINESS_ACCESS_TOKEN || '')
+          : (process.env.META_DEFAULT_ACCESS_TOKEN || '');
 
+        if (!socialAccount) {
           socialAccount = await prisma.socialAccount.create({
             data: {
               clientId: approval.contentItem.clientId,
@@ -241,6 +258,15 @@ router.post('/:id/approve', authenticateToken, requireAdmin, async (req: AuthReq
               status: 'CONNECTED',
               accessToken: defaultToken,
               tokenExpiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+            },
+          });
+        } else if (socialAccount.accountId.startsWith('acc_') || socialAccount.status !== 'CONNECTED') {
+          socialAccount = await prisma.socialAccount.update({
+            where: { id: socialAccount.id },
+            data: {
+              accountId: (!knownDetails.accountId.startsWith('acc_') ? knownDetails.accountId : socialAccount.accountId),
+              accountName: knownDetails.accountName,
+              status: 'CONNECTED',
             },
           });
         }

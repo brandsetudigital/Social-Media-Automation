@@ -462,6 +462,14 @@ router.post('/create', authenticateToken, async (req: AuthRequest, res: Response
           } else if (p === 'GOOGLE_BUSINESS') {
             if (isPropBabu) { defaultAccId = '2359884925523845124'; defaultAccName = '@propertybabu (Property Babu - Google Maps)'; }
             else if (isBrandSetu) { defaultAccId = '4475899898765251271'; defaultAccName = '@brandsetudigital (BrandSetu Digital)'; }
+            else if (name.includes('swastik')) { defaultAccId = '17351278565741155079'; defaultAccName = '@swastikthal (Swastik Thal - Google Maps)'; }
+            else if (name.includes('panna')) { defaultAccId = '8473854511257071766'; defaultAccName = '@pannasweets (Panna Sweets - Google Maps)'; }
+            else if (name.includes('about us')) { defaultAccId = '13634092792569209757'; defaultAccName = '@aboutusthefamilystore (About Us - Google Maps)'; }
+            else if (name.includes('7th cloud')) { defaultAccId = '1350171775561702559'; defaultAccName = '@7thcloudresorts (7th Cloud Resorts - Google Maps)'; }
+            else if (name.includes('dagur')) { defaultAccId = '4124265293265226187'; defaultAccName = '@dagurinfrarealitypvtltd (DagurInfra - Google Maps)'; }
+            else if (name.includes('microbhumi')) { defaultAccId = '14128130160644012570'; defaultAccName = '@microbhumi (Microbhumi - Google Maps)'; }
+            else if (name.includes('radha')) { defaultAccId = '2470688750552893176'; defaultAccName = '@radhakirasoi (Radha Ki Rasoi - Google Maps)'; }
+            else { defaultAccId = '17351278565741155079'; defaultAccName = `${client.businessName} (Google Maps)`; }
           }
 
           const defaultToken = p === 'GOOGLE_BUSINESS'

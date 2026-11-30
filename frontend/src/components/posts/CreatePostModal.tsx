@@ -309,7 +309,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     LINKEDIN: `${initialTags.caption}`,
     TWITTER: `${initialTags.caption}`,
     YOUTUBE: `${initialTags.caption}`,
-    GOOGLE_BUSINESS: `${initialTags.caption}`,
+    GOOGLE_BUSINESS: '',
   });
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [bestTimeRationale, setBestTimeRationale] = useState<string | null>(null);
@@ -384,7 +384,9 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         };
 
         video.onloadedmetadata = () => {
-          video.currentTime = Math.min(1.0, (video.duration || 1) / 2);
+          // Seek to 2 seconds or 25% of video to capture the authentic subject/food/outfit, avoiding black intro frame
+          const targetTime = Math.max(1.5, Math.min(4.0, (video.duration || 4) / 3));
+          video.currentTime = targetTime;
         };
 
         video.onseeked = () => {
@@ -555,7 +557,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|ogg)$/i.test(file.name);
       if (isVideo) {
         setContentType('REEL');
-        setThumbnailUrl(localUrl);
+        setThumbnailUrl('');
         extractVideoThumbnail(file).then(async (thumb) => {
           if (thumb && thumb.startsWith('data:image/')) {
             setThumbnailUrl(thumb);
@@ -775,9 +777,26 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         : `${clientObj?.businessName || 'Brand'} spotlight & updates`);
 
       // Ensure visual media (image or video thumbnail frame) is forwarded to Multimodal Vision AI
-      let effectiveMediaForAi = (isVideoMedia(mediaUrl, contentType, uploadedFileName) && thumbnailUrl)
-        ? thumbnailUrl
-        : (mediaUrl || undefined);
+      let effectiveMediaForAi: string | undefined = undefined;
+      const isVideo = isVideoMedia(mediaUrl, contentType, uploadedFileName);
+
+      if (isVideo) {
+        if (thumbnailUrl && (thumbnailUrl.startsWith('data:image/') || thumbnailUrl.startsWith('/uploads/'))) {
+          effectiveMediaForAi = thumbnailUrl;
+        } else if (fileInputRef.current?.files?.[0]) {
+          try {
+            const extracted = await extractVideoThumbnail(fileInputRef.current.files[0]);
+            if (extracted && extracted.startsWith('data:image/')) {
+              effectiveMediaForAi = extracted;
+              setThumbnailUrl(extracted);
+            }
+          } catch { }
+        } else if (mediaUrl && !mediaUrl.startsWith('blob:')) {
+          effectiveMediaForAi = mediaUrl;
+        }
+      } else {
+        effectiveMediaForAi = mediaUrl || undefined;
+      }
 
       if (effectiveMediaForAi && effectiveMediaForAi.startsWith('blob:')) {
         try {
@@ -790,6 +809,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               reader.readAsDataURL(blobData);
             });
             effectiveMediaForAi = await dataUrlPromise;
+          } else {
+            effectiveMediaForAi = undefined;
           }
         } catch { }
       }
@@ -888,12 +909,12 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       const clientObj = clients.find((c) => c.id === activeClientId);
       const brandName = clientObj?.businessName || 'BrandSetu Digital';
 
-      // Only include address or phone if explicitly configured in client profile
+      // Only include address or phone if explicitly configured in client profile (clean plain text without emojis)
       const contactItems: string[] = [];
-      if (clientObj?.location) contactItems.push(`📍 ${clientObj.location}`);
-      if (clientObj?.phone) contactItems.push(`📞 ${clientObj.phone}`);
-      if (clientObj?.website) contactItems.push(`🌐 ${clientObj.website}`);
-      const contactSection = contactItems.length > 0 ? `\n\n${contactItems.join(' | ')}` : '';
+      if (clientObj?.location) contactItems.push(`Visit Us: ${clientObj.location}`);
+      if (clientObj?.phone) contactItems.push(`Contact: ${clientObj.phone}`);
+      if (clientObj?.website) contactItems.push(`Website: ${clientObj.website}`);
+      const contactSection = contactItems.length > 0 ? `\n\n${contactItems.join('\n')}` : '';
 
       const fallbackCaption = `${title || `${brandName} Showcase`}\n\nWe are committed to delivering premium-quality solutions and value to our community. Connect with us to learn more.${contactSection}`;
       const plat = (typeof targetPlatform === 'string' && targetPlatform) ? targetPlatform : (activePreviewPlatform || 'INSTAGRAM');
@@ -913,12 +934,24 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   };
 
   const handleGenerateHashtags = async (targetPlatform?: string) => {
+    const plat = targetPlatform || activePreviewPlatform || 'INSTAGRAM';
+    if (plat === 'GOOGLE_BUSINESS') {
+      setCaptionHashtags('');
+      setCommentHashtags('');
+      setHashtags('');
+      setPlatformHashtags((prev) => ({ ...prev, GOOGLE_BUSINESS: '' }));
+      setStatusMessage({
+        type: 'info',
+        text: 'Google Business Profile updates do not use hashtags. Posts will be published clean without hashtags.',
+      });
+      return;
+    }
+
     setIsGeneratingHashtags(true);
     setStatusMessage(null);
     try {
       const activeClientId = brandId || getEffectiveClientId();
       const clientObj = clients.find((c) => c.id === activeClientId);
-      const plat = targetPlatform || activePreviewPlatform || 'INSTAGRAM';
       const defaultTopic = title || caption || (uploadedFileName
         ? uploadedFileName.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
         : `${clientObj?.businessName || 'Brand'} spotlight`);
@@ -1018,9 +1051,26 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         ? uploadedFileName.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
         : `${clientObj?.businessName || 'Brand'} spotlight & updates`);
 
-      let effectiveMediaForAi = (isVideoMedia(mediaUrl, contentType, uploadedFileName) && thumbnailUrl)
-        ? thumbnailUrl
-        : (mediaUrl || undefined);
+      let effectiveMediaForAi: string | undefined = undefined;
+      const isVideo = isVideoMedia(mediaUrl, contentType, uploadedFileName);
+
+      if (isVideo) {
+        if (thumbnailUrl && (thumbnailUrl.startsWith('data:image/') || thumbnailUrl.startsWith('/uploads/'))) {
+          effectiveMediaForAi = thumbnailUrl;
+        } else if (fileInputRef.current?.files?.[0]) {
+          try {
+            const extracted = await extractVideoThumbnail(fileInputRef.current.files[0]);
+            if (extracted && extracted.startsWith('data:image/')) {
+              effectiveMediaForAi = extracted;
+              setThumbnailUrl(extracted);
+            }
+          } catch { }
+        } else if (mediaUrl && !mediaUrl.startsWith('blob:')) {
+          effectiveMediaForAi = mediaUrl;
+        }
+      } else {
+        effectiveMediaForAi = mediaUrl || undefined;
+      }
 
       if (effectiveMediaForAi && effectiveMediaForAi.startsWith('blob:')) {
         try {
@@ -1033,6 +1083,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               reader.readAsDataURL(blobData);
             });
             effectiveMediaForAi = await dataUrlPromise;
+          } else {
+            effectiveMediaForAi = undefined;
           }
         } catch { }
       }
@@ -1061,7 +1113,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       responses.forEach((r) => {
         if (r && r.caption) {
           newCaps[r.platform] = r.caption;
-          newTags[r.platform] = r.hashtags;
+          newTags[r.platform] = r.platform === 'GOOGLE_BUSINESS' ? '' : r.hashtags;
         }
       });
 
@@ -1223,15 +1275,18 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         ? thumbnailUrl
         : (isCarousel && mediaUrls.length > 0 ? mediaUrls[0] : (isVideo ? '' : effectiveMediaUrl));
 
+      const isGmbActive = activePreviewPlatform === 'GOOGLE_BUSINESS';
       const activeCaption = platformCaptions[activePreviewPlatform] || caption;
-      const currentCombined = `${captionHashtags.trim()} \n---FIRST_COMMENT---\n ${commentHashtags.trim()}`;
-      const activeHashtags = platformHashtags[activePreviewPlatform] || currentCombined;
+      const currentCombined = isGmbActive ? '' : `${captionHashtags.trim()} \n---FIRST_COMMENT---\n ${commentHashtags.trim()}`;
+      const activeHashtags = isGmbActive ? '' : (platformHashtags[activePreviewPlatform] || currentCombined);
 
       const effectiveTitle = title.trim() || (activeCaption ? activeCaption.slice(0, 35).trim() : `${clientObj?.businessName || 'Brand'} Post`);
 
       const updatedPlatformHashtags = { ...platformHashtags };
       for (const p of selectedPlatforms) {
-        if (!updatedPlatformHashtags[p] || !updatedPlatformHashtags[p].includes('---FIRST_COMMENT---')) {
+        if (p === 'GOOGLE_BUSINESS') {
+          updatedPlatformHashtags[p] = '';
+        } else if (!updatedPlatformHashtags[p] || !updatedPlatformHashtags[p].includes('---FIRST_COMMENT---')) {
           updatedPlatformHashtags[p] = currentCombined;
         }
       }
@@ -2081,7 +2136,20 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                       onClick={() => {
                         setActivePreviewPlatform(pKey);
                         if (platformCaptions[pKey]) setCaption(platformCaptions[pKey]);
-                        if (platformHashtags[pKey] !== undefined) setHashtags(platformHashtags[pKey]);
+                        if (pKey === 'GOOGLE_BUSINESS') {
+                          setCaptionHashtags('');
+                          setCommentHashtags('');
+                          setHashtags('');
+                        } else if (platformHashtags[pKey] !== undefined) {
+                          setHashtags(platformHashtags[pKey]);
+                          if (platformHashtags[pKey].includes('---FIRST_COMMENT---')) {
+                            const parts = platformHashtags[pKey].split('---FIRST_COMMENT---');
+                            setCaptionHashtags(parts[0].trim());
+                            setCommentHashtags(parts[1].trim());
+                          } else {
+                            setCaptionHashtags(platformHashtags[pKey]);
+                          }
+                        }
                       }}
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 cursor-pointer ${isActive
                           ? 'bg-[#0172F4] text-white shadow-xs'
@@ -2116,7 +2184,13 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               </div>
             </div>
 
-            {/* Dual Hashtag Strategy: 4-5 Caption Tags + 5 First-Comment Tags */}
+            {/* Dual Hashtag Strategy: 4-5 Caption Tags + 5 First-Comment Tags (Hidden for GOOGLE_BUSINESS) */}
+            {activePreviewPlatform === 'GOOGLE_BUSINESS' ? (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2.5 text-xs text-emerald-800">
+                <Globe className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Google Business Profile updates do not use hashtags. Posts will be published clean without hashtags for maximum local SEO and Google Maps discovery.</span>
+              </div>
+            ) : (
             <div className="space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-2">
@@ -2210,6 +2284,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                 </div>
               </div>
             </div>
+            )}
 
             {/* Scheduling Date & Time */}
             <div className="p-3.5 bg-gray-50 rounded-xl border border-gray-200 space-y-2.5">
