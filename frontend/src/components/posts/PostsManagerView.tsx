@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useClients } from '../../context/ClientContext';
-import { api, getMediaUrl, getPostImageUrl } from '../../api';
+import { api, getMediaUrl, getPostImageUrl, isPlayableVideoUrl } from '../../api';
 import {
   Plus,
   Calendar as CalendarIcon,
@@ -2134,7 +2134,7 @@ export const PostsManagerView: React.FC<PostsManagerViewProps> = ({
                       >
                         {isVideo ? (
                           <div className="w-full h-full relative flex items-center justify-center bg-black">
-                            {post.mediaUrl && (
+                            {isPlayableVideoUrl(post.mediaUrl) ? (
                               <video
                                 src={getMediaUrl(post.mediaUrl)}
                                 poster={getPostImageUrl(post.thumbnailUrl, post.mediaUrl)}
@@ -2146,7 +2146,7 @@ export const PostsManagerView: React.FC<PostsManagerViewProps> = ({
                                   (e.currentTarget as HTMLElement).style.display = 'none';
                                 }}
                               />
-                            )}
+                            ) : null}
                             <img
                               src={getPostImageUrl(post.thumbnailUrl, post.mediaUrl)}
                               alt=""
@@ -2727,7 +2727,7 @@ export const PostsManagerView: React.FC<PostsManagerViewProps> = ({
               )}
 
               {/* Media Preview */}
-              {isVideoMedia(selectedPostDetail.mediaUrl, selectedPostDetail.contentType) ? (
+              {isVideoMedia(selectedPostDetail.mediaUrl, selectedPostDetail.contentType) && isPlayableVideoUrl(selectedPostDetail.mediaUrl) ? (
                 <div className="relative rounded-xl overflow-hidden border border-gray-200 shadow-xs bg-black flex items-center justify-center">
                   <video
                     src={getMediaUrl(selectedPostDetail.mediaUrl)}

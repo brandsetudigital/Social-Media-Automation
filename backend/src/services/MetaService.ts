@@ -53,6 +53,22 @@ function isExpiredMetaCdnUrl(url: string): boolean {
   }
 }
 
+function isNonMediaSocialPageUrl(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host === 'facebook.com' ||
+      host.endsWith('.facebook.com') ||
+      host === 'fb.watch' ||
+      host === 'instagram.com' ||
+      host.endsWith('.instagram.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function getImageMimeType(filePath: string): string {
   const ext = path.extname(stripUrlQueryAndHash(filePath)).toLowerCase();
   if (ext === '.png') return 'image/png';
@@ -396,6 +412,13 @@ export class MetaService {
             errorMessage: 'Instagram CDN media URL has expired (403 Forbidden). Please upload a fresh image or video before publishing.',
           };
         }
+        if (isHttpUrl && isNonMediaSocialPageUrl(params.mediaUrl)) {
+          return {
+            success: false,
+            errorCode: 'INVALID_MEDIA_URL',
+            errorMessage: 'Cannot publish a Facebook/Instagram post webpage link directly. Please provide a direct image/video file or upload media.',
+          };
+        }
 
         let effectiveAccountId = params.accountId;
         // Auto-resolve Instagram Business ID if user entered Facebook Page ID
@@ -434,6 +457,13 @@ export class MetaService {
                 success: false,
                 errorCode: 'MEDIA_URL_EXPIRED',
                 errorMessage: `Instagram Carousel Slide ${idx + 1} CDN URL has expired (403 Forbidden). Please re-upload slide ${idx + 1}.`,
+              };
+            }
+            if (isItemRemoteHttp && isNonMediaSocialPageUrl(itemUrl)) {
+              return {
+                success: false,
+                errorCode: 'INVALID_MEDIA_URL',
+                errorMessage: `Instagram Carousel Slide ${idx + 1} is a webpage permalink instead of a direct media file. Please re-upload slide ${idx + 1}.`,
               };
             }
 

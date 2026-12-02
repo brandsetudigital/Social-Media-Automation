@@ -104,21 +104,43 @@ export const isExpiredMetaCdnUrl = (url?: string | null): boolean => {
   }
 };
 
+export const isNonMediaSocialPageUrl = (url?: string | null): boolean => {
+  if (!url || !/^https?:\/\//i.test(url.trim())) return false;
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'facebook.com' ||
+      host.endsWith('.facebook.com') ||
+      host === 'fb.watch' ||
+      host === 'instagram.com' ||
+      host.endsWith('.instagram.com')
+    );
+  } catch {
+    return false;
+  }
+};
+
+export const isPlayableVideoUrl = (url?: string | null): boolean => {
+  if (!url || !url.trim()) return false;
+  return !isExpiredMetaCdnUrl(url) && !isNonMediaSocialPageUrl(url);
+};
+
 export const getPostImageUrl = (
   thumbnailUrl?: string | null,
   mediaUrl?: string | null,
   fallback = 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80'
 ): string => {
-  // Discard dead blob URLs and expired Meta/Instagram CDN URLs if a valid server mediaUrl exists
+  // Discard dead blob URLs, expired Meta/Instagram CDN URLs, and HTML social page permalinks (e.g. www.facebook.com/.../videos/...)
   const isBlobThumb = thumbnailUrl && thumbnailUrl.startsWith('blob:');
   const isBlobMedia = mediaUrl && mediaUrl.startsWith('blob:');
-  const isExpiredThumb = isExpiredMetaCdnUrl(thumbnailUrl);
-  const isExpiredMedia = isExpiredMetaCdnUrl(mediaUrl);
+  const isUnusableThumb = isExpiredMetaCdnUrl(thumbnailUrl) || isNonMediaSocialPageUrl(thumbnailUrl);
+  const isUnusableMedia = isExpiredMetaCdnUrl(mediaUrl) || isNonMediaSocialPageUrl(mediaUrl);
 
-  if (thumbnailUrl && !isBlobThumb && !isExpiredThumb) {
+  if (thumbnailUrl && !isBlobThumb && !isUnusableThumb) {
     return getMediaUrl(thumbnailUrl);
   }
-  if (mediaUrl && !isBlobMedia && !isExpiredMedia) {
+  if (mediaUrl && !isBlobMedia && !isUnusableMedia) {
     return getMediaUrl(mediaUrl);
   }
   if (thumbnailUrl && isBlobThumb) {

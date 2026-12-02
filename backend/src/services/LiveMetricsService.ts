@@ -360,7 +360,7 @@ export class LiveMetricsService {
         // 1. Fetch Facebook Page videos / reels (with real views, likes, comments)
         try {
           const videoRes = await fetch(
-            `https://graph.facebook.com/v20.0/${accountId}/videos?fields=id,description,created_time,permalink_url,views,likes.summary(true),comments.summary(true)&limit=30&access_token=${pageToken}`
+            `https://graph.facebook.com/v20.0/${accountId}/videos?fields=id,description,created_time,permalink_url,picture,source,views,likes.summary(true),comments.summary(true)&limit=30&access_token=${pageToken}`
           );
           const videoData: any = await videoRes.json();
           // Detect token expiry error from Facebook Graph API
@@ -380,6 +380,8 @@ export class LiveMetricsService {
                 timestamp: v.created_time,
                 media_type: 'VIDEO',
                 permalink: v.permalink_url ? (v.permalink_url.startsWith('http') ? v.permalink_url : `https://facebook.com${v.permalink_url}`) : `https://facebook.com/${v.id}`,
+                media_url: v.source || v.picture || undefined,
+                thumbnail_url: v.picture || undefined,
                 views: vViews,
               });
             }
@@ -610,8 +612,8 @@ export class LiveMetricsService {
                 contentType: m.media_type === 'VIDEO' ? 'REEL' : 'POST',
                 status: 'PUBLISHED',
                 source: 'META_SYNC',
-                mediaUrl: m.media_url || m.permalink || '',
-                thumbnailUrl: m.thumbnail_url || m.media_url || m.permalink || '',
+                mediaUrl: m.media_url || '',
+                thumbnailUrl: m.thumbnail_url || m.media_url || '',
                 createdAt: postDate,
                 updatedAt: postDate,
                 variants: {
