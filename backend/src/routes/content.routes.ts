@@ -432,9 +432,13 @@ router.post('/create', authenticateToken, async (req: AuthRequest, res: Response
       const scheduledTime = scheduledAt ? new Date(scheduledAt) : new Date(Date.now() + 86400000);
 
       for (const p of targetPlatforms) {
-        let soc = await prisma.socialAccount.findFirst({
-          where: { clientId, platform: p },
-        });
+        let soc =
+          (await prisma.socialAccount.findFirst({
+            where: { clientId, platform: p, status: 'CONNECTED' },
+          })) ||
+          (await prisma.socialAccount.findFirst({
+            where: { clientId, platform: p },
+          }));
 
         if (!soc) {
           const name = (client.businessName || '').toLowerCase();

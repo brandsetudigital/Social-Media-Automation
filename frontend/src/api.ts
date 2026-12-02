@@ -89,19 +89,36 @@ export const getMediaUrl = (url?: string | null): string => {
   return `${backendBase}${cleanUrl}`;
 };
 
+export const isExpiredMetaCdnUrl = (url?: string | null): boolean => {
+  if (!url || !/^https?:\/\//i.test(url.trim())) return false;
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (!host.includes('cdninstagram.com') && !host.includes('fbcdn.net')) return false;
+    const oeHex = parsed.searchParams.get('oe');
+    if (!oeHex || !/^[0-9a-fA-F]+$/.test(oeHex)) return false;
+    const expiresAtMs = parseInt(oeHex, 16) * 1000;
+    return Number.isFinite(expiresAtMs) && expiresAtMs > 1577836800000 && expiresAtMs < Date.now();
+  } catch {
+    return false;
+  }
+};
+
 export const getPostImageUrl = (
   thumbnailUrl?: string | null,
   mediaUrl?: string | null,
   fallback = 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80'
 ): string => {
-  // Discard dead blob URLs if a valid server mediaUrl exists
+  // Discard dead blob URLs and expired Meta/Instagram CDN URLs if a valid server mediaUrl exists
   const isBlobThumb = thumbnailUrl && thumbnailUrl.startsWith('blob:');
   const isBlobMedia = mediaUrl && mediaUrl.startsWith('blob:');
+  const isExpiredThumb = isExpiredMetaCdnUrl(thumbnailUrl);
+  const isExpiredMedia = isExpiredMetaCdnUrl(mediaUrl);
 
-  if (thumbnailUrl && !isBlobThumb) {
+  if (thumbnailUrl && !isBlobThumb && !isExpiredThumb) {
     return getMediaUrl(thumbnailUrl);
   }
-  if (mediaUrl && !isBlobMedia) {
+  if (mediaUrl && !isBlobMedia && !isExpiredMedia) {
     return getMediaUrl(mediaUrl);
   }
   if (thumbnailUrl && isBlobThumb) {

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useClients } from '../../context/ClientContext';
-import { api, getMediaUrl, getPostImageUrl } from '../../api';
+import { api, getMediaUrl, getPostImageUrl, isExpiredMetaCdnUrl } from '../../api';
 import {
   CheckSquare,
   CheckCircle2,
@@ -533,7 +533,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = () => {
                   >
                     {isVideoMedia(post.mediaUrl, post.contentType) ? (
                       <div className="w-full h-full relative flex items-center justify-center bg-black">
-                        {post.mediaUrl ? (
+                        {post.mediaUrl && !isExpiredMetaCdnUrl(post.mediaUrl) ? (
                           <video
                             src={getMediaUrl(post.mediaUrl)}
                             poster={getPostImageUrl(post.thumbnailUrl, post.mediaUrl)}
@@ -822,7 +822,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = () => {
             </div>
 
             <div className="rounded-xl overflow-hidden border border-gray-200 bg-black max-h-96 flex items-center justify-center relative">
-              {isVideoMedia(previewItem.mediaUrl, previewItem.contentType) ? (
+              {isVideoMedia(previewItem.mediaUrl, previewItem.contentType) && !isExpiredMetaCdnUrl(previewItem.mediaUrl) ? (
                 <div className="w-full h-full flex flex-col items-center justify-center bg-black">
                   <video
                     src={getMediaUrl(previewItem.mediaUrl)}
